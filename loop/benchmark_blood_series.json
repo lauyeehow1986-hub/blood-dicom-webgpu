@@ -1,0 +1,87 @@
+{
+  "timestamp_utc": "2026-12-31T06:59:15.676Z",
+  "blood_wasm_raw_bytes": 15953,
+  "blood_wasm_gzip_bytes": 7008,
+  "blood_wasm_gzip_kb": 6.84,
+  "microdicom_disk_mb": null,
+  "synthetic_48x64x64": {
+    "series": "data/synthetic_thorax_ct",
+    "files_total": 48,
+    "slices_ok": 48,
+    "slices_skipped": 0,
+    "pixel_mb": 0.38,
+    "u8_median_ms": 0.39,
+    "u8_throughput_mb_s": 959.8,
+    "u8_and_f16_median_ms": 2.23,
+    "wasm_mem_mb": 1.81
+  },
+  "philips_s2020": {
+    "series": "data/unseen_ood/series/In_Philips_S21570_S2020",
+    "files_total": 32,
+    "slices_ok": 31,
+    "slices_skipped": 1,
+    "pixel_mb": 15.5,
+    "u8_median_ms": 13.53,
+    "u8_throughput_mb_s": 1145.7,
+    "u8_and_f16_median_ms": 102.76,
+    "wasm_mem_mb": 2.31
+  },
+  "philips_s3010_tilt": {
+    "series": "data/unseen_ood/series/In_Philips_S21610_S3010",
+    "files_total": 32,
+    "slices_ok": 31,
+    "slices_skipped": 1,
+    "pixel_mb": 15.5,
+    "u8_median_ms": 13.61,
+    "u8_throughput_mb_s": 1138.8,
+    "u8_and_f16_median_ms": 103.6,
+    "wasm_mem_mb": 2.31
+  },
+  "singles": [
+    {
+      "file": "dicomParser_CT1_UNC.explicit_little_endian.dcm",
+      "meta_rc": 0,
+      "dims": "512x512x1",
+      "total_ms": 0.4,
+      "ok": true
+    },
+    {
+      "file": "dwv_unseen_gdcm-CR-MONO1-10-chest.dcm",
+      "meta_rc": 0,
+      "dims": "440x440x1",
+      "total_ms": 0.29,
+      "ok": true
+    },
+    {
+      "file": "pydicom_unseen_eCT_Supplemental.dcm",
+      "meta_rc": 0,
+      "dims": "512x512x2",
+      "total_ms": 0.81,
+      "ok": true
+    },
+    {
+      "file": "pydicom_unseen_emri_small.dcm",
+      "meta_rc": 0,
+      "dims": "64x64x10",
+      "total_ms": 0.07,
+      "ok": true
+    },
+    {
+      "file": "dwv_unseen_multiframe-test1.dcm",
+      "meta_rc": 0,
+      "dims": "256x256x16",
+      "total_ms": 3.59,
+      "ok": true
+    },
+    {
+      "file": "pydicom_unseen_693_J2KR.dcm",
+      "meta_rc": -3,
+      "ok": false
+    },
+    {
+      "file": "pydicom_unseen_SC_rgb.dcm",
+      "meta_rc": -10,
+      "ok": false
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+# Optional: installs FastMCP + pydicom for compressed DICOM conversion.
+# mcp/blood_dicom_mcp.py ALSO works zero-dependency on Python 3.10+ stdlib!
+fastmcp>=2.10.0
+pydicom>=3.0.0
+numpy>=1.26.0

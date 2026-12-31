@@ -1,0 +1,10 @@
+{
+  "dicom_window_512_avg_us": 2374.8,
+  "dicom_window_512_avg_ms": 2.375,
+  "read_pixels_512_avg_ms": 4.62,
+  "j2k_decompress_ok": false,
+  "j2k_decompress_ms": 1.66,
+  "j2k_dims": {},
+  "microdicom_disk_mb": 16.93,
+  "philips_s2020_bits_stored": 12
+}

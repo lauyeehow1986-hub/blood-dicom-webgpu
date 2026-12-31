@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "blood-dicom-mcp": {
+      "command": "python",
+      "args": [
+        "mcp/blood_dicom_mcp.py"
+      ],
+      "env": {
+        "WORKSPACE_ROOT": ".",
+        "BLOOD_DICOM_NON_DIAGNOSTIC": "true"
+      }
+    }
+  }
+}

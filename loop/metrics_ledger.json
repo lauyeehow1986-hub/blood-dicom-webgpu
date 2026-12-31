@@ -1,0 +1,95 @@
+{
+  "runs": [
+    {
+      "timestamp_utc": "2026-12-30T23:43:20.498526+00:00",
+      "kind": "python_windowing_rgba_baseline",
+      "dims": [
+        512,
+        512
+      ],
+      "rgba_bytes": 1048576,
+      "window_center": 400.0,
+      "window_width": 1800.0,
+      "elapsed_ms": 233.197,
+      "notes": "Baseline pure-Python WL/WW -> RGBA timing to contrast against Blood Wasm/native microseconds."
+    },
+    {
+      "timestamp_utc": "2026-12-31T00:02:27.079920+00:00",
+      "kind": "blood_wasm_build",
+      "wasm_path": "web/blood_dicom.wasm",
+      "wasm_exists": true,
+      "raw_bytes": 8605,
+      "gzip_bytes": 3933,
+      "gzip_kb": 3.84,
+      "parse_ms": 0.447,
+      "rgba_map_us": 578.7,
+      "fps": null,
+      "notes": "blood 0.0.28 (#de7e0ab5) --target wasm32-unknown-unknown --emit cdylib + wasm-opt -Oz (binaryen 120); raw=8605B, node-bench 48x(64x64) parse+pack median=0.447ms (0 diffs vs thorax_64x64x48_u8.raw), 512x512 WL/WW->RGBA median=578.7us (0 err vs reference)"
+    },
+    {
+      "timestamp_utc": "2026-12-31T00:56:10.534011+00:00",
+      "kind": "blood_wasm_build",
+      "wasm_path": "web/blood_dicom.wasm",
+      "wasm_exists": true,
+      "raw_bytes": 10669,
+      "gzip_bytes": 4736,
+      "gzip_kb": 4.62,
+      "parse_ms": 0.576,
+      "rgba_map_us": 443.1,
+      "fps": null,
+      "notes": "P0 fixes (SQ undef-len skipper, BitsAllocated=8, DS sci notation, wasm_map_window_rgba_bits, 0 lint warnings); blood 0.0.28 + wasm-opt -Oz; raw=10669B, gzip=4750B; 14/14 EVRLE open-source files 0 diffs; 512x512x128 862.4 MB/s; 512x512 RGBA p50=443.1us"
+    },
+    {
+      "timestamp_utc": "2026-12-31T01:13:33.479213+00:00",
+      "kind": "blood_wasm_build",
+      "wasm_path": "web/blood_dicom.wasm",
+      "wasm_exists": true,
+      "raw_bytes": 12081,
+      "gzip_bytes": 5402,
+      "gzip_kb": 5.28,
+      "parse_ms": 0.723,
+      "rgba_map_us": 441.3,
+      "fps": null,
+      "notes": "P1 upgrades (Implicit VR LE, MONOCHROME1, BitsStored/HighBit masking, r16float binary16 pack export); blood 0.0.28 + wasm-opt -Oz; raw=12081B, gzip=5399B; 16/16 uncompressed open-source files 0 diffs; f16 max HU err=0 (1 HU on >2048 HU in nema-ct1); 512x512x128 691.9 MB/s; 512x512 RGBA p50=441.3us"
+    },
+    {
+      "timestamp_utc": "2026-12-31T01:30:25.072335+00:00",
+      "kind": "blood_wasm_build",
+      "wasm_path": "web/blood_dicom.wasm",
+      "wasm_exists": true,
+      "raw_bytes": 14856,
+      "gzip_bytes": 6258,
+      "gzip_kb": 6.11,
+      "parse_ms": 0.402,
+      "rgba_map_us": 441.0,
+      "fps": null,
+      "notes": "P2 hybrid fast path (hoisted @overflow(wrap) pack_hu_to_r8unorm_16_fast + branch-early RGBA + trap auto-recovery + 3-plane MPR); blood 0.0.28 --opt 3 + wasm-opt -Oz"
+    },
+    {
+      "timestamp_utc": "2026-12-31T05:02:09.083263+00:00",
+      "kind": "blood_wasm_build",
+      "wasm_path": "web/blood_dicom.wasm",
+      "wasm_exists": true,
+      "raw_bytes": 15001,
+      "gzip_bytes": 6661,
+      "gzip_kb": 6.5,
+      "parse_ms": 0.28,
+      "rgba_map_us": 445.0,
+      "fps": null,
+      "notes": "Wave-3 P0/P1 OOD fixes (RI default 0.0, SamplesPerPixel/Photometric allowlist -10, unified wasm_parse_frame_pack multi-frame, branchless SIMD128 r8unorm, SeriesInstanceUID/normal-sort/tilt/gap/auto-WL); blood 0.0.28 --opt 3 + wasm-opt -Oz; 17/17 tests, 141313 fuzz 0 fail, 16/16 seen + 11/11 unseen single/MF + 93/93 Philips CT 0 diffs, 0 anomalies, 1396.1 MB/s pack"
+    },
+    {
+      "timestamp_utc": "2026-12-31T06:59:42.394128+00:00",
+      "kind": "blood_wasm_build",
+      "wasm_path": "web/blood_dicom.wasm",
+      "wasm_exists": true,
+      "raw_bytes": 15953,
+      "gzip_bytes": 6952,
+      "gzip_kb": 6.79,
+      "parse_ms": 0.327,
+      "rgba_map_us": 483.6,
+      "fps": null,
+      "notes": "Wave-4 P0/P1/P2: native Blood branchless SIMD128 generalized to ALL BitsStored 1..16 (Philips S2020 3.09x faster: 41.86ms->13.53ms, 1145.7 MB/s), packed MONOCHROME1+BitsStored/HighBit flags in wasm_map_window_rgba_bits (486.9us 12-bit MONO1), 19/19 tests, 142877 fuzz 0 fail; external non-Blood layers: WGSL inverse gantry-tilt shear, codecs_ext.js (RLE/JPEG Baseline/RGB/PALETTE COLOR), HU hover probe + calibrated mm ruler"
+    }
+  ]
+}

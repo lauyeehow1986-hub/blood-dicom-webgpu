@@ -1,0 +1,15 @@
+{
+  "disclaimer": "SYNTHETIC NON-DIAGNOSTIC CT PHANTOM FOR PROTOTYPE DEMO ONLY",
+  "transfer_syntax_uid": "1.2.840.10008.1.2.1",
+  "dims": [
+    64,
+    64,
+    48
+  ],
+  "hu_range": [
+    -1024,
+    3071
+  ],
+  "total_dicom_bytes": 423634,
+  "packed_u8_raw": "data\\synthetic_thorax_ct\\thorax_64x64x48_u8.raw"
+}

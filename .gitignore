@@ -1,0 +1,17 @@
+# Third-party downloaded DICOM test corpora (re-fetch via scripts/fetch_*.py)
+data/opensource_stress/
+data/unseen_ood/
+
+# Local demo videos, CUA screen captures & HyperFrames build cache
+video/
+
+# Python / Node / OS / Editor artifacts
+**/__pycache__/
+*.pyc
+*.pyo
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.*

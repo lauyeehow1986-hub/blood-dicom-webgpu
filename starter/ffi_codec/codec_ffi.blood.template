@@ -1,0 +1,16 @@
+// ============================================================================
+// starter/ffi_codec/codec_ffi.blood.template — Scoped C Codec Bridge Blueprint
+// ============================================================================
+// Native-only optional bridge for compressed Transfer Syntaxes:
+//   - JPEG 2000 (1.2.840.10008.1.2.4.90 / .91) -> OpenJPEG (`opj_create_decompress`, `opj_decode`)
+//   - JPEG Baseline (1.2.840.10008.1.2.4.50)   -> libjpeg-turbo (`tjInitDecompress`, `tjDecompress2`)
+//
+// Contract:
+//   fn decode_encapsulated_frame(transfer_syntax_uid: str, frame_bytes: [u8])
+//       -> [u8] fails { CodecError }
+//
+// Safety Discipline:
+// 1. Validate non-empty frame_bytes and decoded dimensions <= 4096x4096 BEFORE allocation.
+// 2. Keep all raw pointer / `std.Unsafe` calls confined to tiny FFI boundary wrappers.
+// 3. Always free C decoder handles (`opj_destroy_codec`, `tjDestroy`) on both Ok and Err paths.
+// 4. Return an owned safe Blood `[u8]` pixel buffer to `src/windowing.blood`.

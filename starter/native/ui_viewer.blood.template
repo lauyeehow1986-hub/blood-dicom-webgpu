@@ -1,0 +1,35 @@
+// ============================================================================
+// starter/native/ui_viewer.blood.template — Path B Native GPU Viewer (pkg/ui)
+// ============================================================================
+// Reuses the exact same `src/parser.blood` and `src/windowing.blood` modules
+// natively on macOS (Metal) or Linux (Vulkan + wgpu-native v29).
+// Read `skills/blood/SKILL.md` and `pkg/ui` examples in anomalyco/blood first.
+// ============================================================================
+
+// State {
+//     slices: [[u8]],          // loaded DICOM Part 10 slice buffers
+//     slice_idx: u64,
+//     window_center: f32,      // default 400.0 (Bone)
+//     window_width: f32,       // default 1800.0
+//     rgba_buf: [u8],          // rows * cols * 4 updated by windowing.map_window_rgba
+//     last_map_us: u64,        // measured with std.sys.Clock
+// }
+
+// Messages:
+//   enum Msg {
+//       SetSlice(u64),
+//       SetWindowCenter(f32),
+//       SetWindowWidth(f32),
+//       PresetBone,
+//       PresetSoftTissue,
+//       PresetLung,
+//       PresetAngio,
+//   }
+
+// UI Layout (`pkg/ui` + `ui.kit`):
+// - Left panel: GPU-textured 2D DICOM slice viewport rendered from `s.rgba_buf`
+// - Right control sidebar:
+//     * `ui.kit` preset buttons (Bone / Soft Tissue / Lung / Angio)
+//     * `ui.kit` sliders for Slice Z, Window Center (-1000..+1000), Window Width (50..3000)
+//     * Live telemetry label: "Pure-Blood Native GPU | WL/WW remap: ${s.last_map_us} us"
+//     * Non-diagnostic pre-alpha prototype banner

@@ -1,0 +1,38 @@
+// ============================================================================
+// src/parser.blood — Freestanding Pure-Blood DICOM Part 10 Parser Blueprint
+// ============================================================================
+// IMPORTANT: Always run `blood --version` and read `skills/blood/SKILL.md`
+// from https://github.com/anomalyco/blood before adapting to live syntax.
+// Keep this module 100% pure safe Blood (NO std.Unsafe).
+// ============================================================================
+
+// Refinement types enforcing DICOM CT prototype invariants:
+//   type DimPx     = u16 where self >= 16 && self <= 2048
+//   type BitsAlloc = u16 where self == 8 || self == 16
+
+// struct DicomSliceMeta {
+//     rows: DimPx,
+//     cols: DimPx,
+//     bits_allocated: BitsAlloc,
+//     pixel_representation: u16,   // 0 = u16 unsigned, 1 = i16 signed
+//     window_center: f32,          // (0028,1050), default 400.0
+//     window_width: f32,           // (0028,1051), default 1800.0
+//     rescale_intercept: f32,      // (0028,1052), default -1024.0
+//     rescale_slope: f32,          // (0028,1053), default 1.0
+//     pixel_offset: u64,           // byte offset of (7FE0,0010)
+//     pixel_bytes: u64,
+// }
+
+// Required functions:
+// 1. parse_dicom_bytes(buf: [u8]) -> DicomSliceMeta fails { DicomError }
+//    - Verify buf.len() >= 136 and buf[128..132] == b"DICM"
+//    - Walk Explicit VR Little Endian tags from offset 132:
+//      Long VRs (OB,OD,OF,OL,OV,OW,SQ,SV,UC,UN,UR,UT,UV): skip 2B, read u32 len
+//      Short VRs: read u16 len
+//    - Reject 0xFFFFFFFF undefined length cleanly (Err(.CompressedNotSupported))
+//    - Bounds-check every slice before reading
+// 2. load_dicom_file(path: str) -> DicomSliceMeta needs { std.sys.Fs } fails { DicomError }
+//    - Reads bytes via std.sys.Fs.read_bytes(path) and delegates to parse_dicom_bytes
+// 3. Unit test using `provide { std.sys.MemFs }` (zero disk I/O)
+// 4. Property-based shrinking fuzz test (`std.Tape`) feeding random/truncated bytes
+//    into parse_dicom_bytes and asserting zero panics / clean rejection.

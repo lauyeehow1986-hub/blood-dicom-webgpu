@@ -1,0 +1,40 @@
+// ============================================================================
+// src/windowing.blood — Pure-Blood HU -> RGBA & 3D Texture Packer Blueprint
+// ============================================================================
+// Keep 100% pure safe Blood (zero GC, zero std.Unsafe).
+// ============================================================================
+
+// Refinement type ensuring positive Window Width:
+//   type PosWindowWidth = f32 where self >= 1.0
+
+// 1. map_window_rgba(
+//        pixel_bytes: [u8],
+//        pixel_representation: u16,
+//        slope: f32,
+//        intercept: f32,
+//        window_center: f32,
+//        window_width: PosWindowWidth,
+//        mut out_rgba: [u8]    // len == rows * cols * 4
+//    )
+//    - For each 16-bit voxel (little-endian u16 or i16):
+//        hu = (raw as f32) * slope + intercept
+//        low  = wc - 0.5 - (ww - 1.0) / 2.0
+//        high = wc - 0.5 + (ww - 1.0) / 2.0
+//        g = 0 if hu <= low, 255 if hu > high, else clamp_u8(((hu - (wc - 0.5)) / (ww - 1.0) + 0.5) * 255.0)
+//        write [g, g, g, 255] into out_rgba
+//    - Value semantics & tight loop target: microseconds for a 512x512 CT slice.
+
+// 2. pack_hu_to_r8unorm(
+//        pixel_bytes: [u8],
+//        pixel_representation: u16,
+//        slope: f32,
+//        intercept: f32,
+//        mut out_u8: [u8]      // len == rows * cols
+//    )
+//    - Maps full 12-bit CT range [-1024, +3071] HU -> [0..255] u8 for WebGPU 3D r8unorm texture.
+
+// 3. Wasm ABI exports (compile via wasm-ld; see docs/targets.md):
+//    - alloc(len: u32) -> u32
+//    - free(ptr: u32, len: u32)
+//    - wasm_parse_and_pack_u8(in_ptr: u32, in_len: u32, out_ptr: u32) -> i32
+//    - wasm_map_window_rgba(in_ptr: u32, in_len: u32, wc: f32, ww: f32, out_rgba_ptr: u32) -> i32

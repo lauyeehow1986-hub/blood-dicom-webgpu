@@ -1,0 +1,15 @@
+// ============================================================================
+// starter/ffi_codec/package.blood.template — Optional Local FFI Codec Package
+// ============================================================================
+// Blood Security Model (github.com/anomalyco/blood/security):
+//   - `std.Unsafe` is ONLY permitted inside `std`, the compiler, and LOCAL
+//     packages that explicitly declare FFI capability (`allow_ffi: true`).
+//   - Keep `src/parser.blood` and `src/windowing.blood` 100% pure safe Blood;
+//     isolate C codec interop (OpenJPEG / libjpeg-turbo) exclusively here.
+//   - Consult `skills/blood/SKILL.md` for exact manifest syntax in your release.
+// ============================================================================
+
+// package "dicom_codec_ffi"
+// version = "0.1.0"
+// ffi = true
+// link_libs = ["openjp2", "turbojpeg"]

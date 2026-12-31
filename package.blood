@@ -1,0 +1,15 @@
+Package {
+    name: "blood_dicom"
+    version: "0.1.0"
+    ffi: Ffi {
+        symbols: [
+            "wasm_parse_slice_dims",
+            "wasm_parse_and_pack_u8",
+            "wasm_parse_and_window_rgba",
+            "wasm_map_window_rgba",
+            "wasm_map_window_rgba_bits",
+            "wasm_parse_and_pack_f16",
+            "wasm_parse_frame_pack",
+        ]
+    }
+}

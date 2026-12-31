@@ -1,0 +1,720 @@
+// ============================================================================
+// windowing.blood — Pure-Blood HU -> RGBA & 3D r8unorm Texture Packer + Wasm ABI
+// ============================================================================
+// Verified against blood 0.0.28 (#de7e0ab5).
+// Safety: 100% pure safe Blood — zero GC, no unsafe FFI or raw pointers.
+// Non-diagnostic R&D prototype only. Never process real patient PHI.
+// ============================================================================
+namespace blood_dicom
+
+// Refinement type ensuring positive Window Width (avoids division by zero)
+pub type PosWindowWidth = f32 where self >= 1.0
+
+fn round_clamp_u8(val: f32) -> u8 {
+    if (val <= 0.0) {
+        return 0
+    }
+    if (val >= 255.0) {
+        return 255
+    }
+    (val + 0.5).to_u32().to_u8()
+}
+
+// Decode a single 8-bit or 16-bit little-endian CT voxel into Hounsfield Units (HU),
+// applying BitsStored/HighBit masking and sign extension when bits_stored < 16.
+// pixel_representation: 0 = unsigned, 1 = signed two's-complement.
+pub fn decode_voxel_hu_masked(
+    pixel_bytes: [u8],
+    voxel_idx: u64,
+    bits_allocated: BitsAlloc,
+    bits_stored: u16,
+    high_bit: u16,
+    pixel_representation: u16,
+    slope: f32,
+    intercept: f32,
+) -> f32 {
+    if (bits_allocated == 8) {
+        if (voxel_idx >= pixel_bytes.len()) {
+            return -1024.0
+        }
+        let b = pixel_bytes[voxel_idx]
+        let raw_f32: f32 = if (pixel_representation == 1 && b >= 128) {
+            (b.to_i32() - 256).to_f32()
+        } else {
+            b.to_u32().to_f32()
+        }
+        return raw_f32 * slope + intercept
+    }
+    let off = voxel_idx * 2
+    if (off + 2 > pixel_bytes.len()) {
+        return -1024.0
+    }
+    let lo = pixel_bytes[off].to_u16()
+    let hi = pixel_bytes[off + 1].to_u16()
+    let raw_u16 = lo | (hi << 8)
+    let raw_f32: f32 = if (bits_stored > 0 && bits_stored < 16) {
+        let shift: u16 = if (high_bit + 1 >= bits_stored) { high_bit + 1 - bits_stored } else { 0 }
+        let shifted: u32 = (raw_u16 >> shift).to_u32()
+        let mask: u32 = (1 << bits_stored.to_u32()) - 1
+        let masked: u32 = shifted & mask
+        if (pixel_representation == 1) {
+            let sign_bit: u32 = 1 << (bits_stored - 1).to_u32()
+            if ((masked & sign_bit) != 0) {
+                (masked.to_i32() - (1 << bits_stored.to_u32()).to_i32()).to_f32()
+            } else {
+                masked.to_f32()
+            }
+        } else {
+            masked.to_f32()
+        }
+    } else if (pixel_representation == 1) {
+        if (raw_u16 >= 32768) {
+            (raw_u16.to_i32() - 65536).to_f32()
+        } else {
+            raw_u16.to_u32().to_f32()
+        }
+    } else {
+        raw_u16.to_u32().to_f32()
+    }
+    raw_f32 * slope + intercept
+}
+
+pub fn decode_voxel_hu(
+    pixel_bytes: [u8],
+    voxel_idx: u64,
+    bits_allocated: BitsAlloc,
+    pixel_representation: u16,
+    slope: f32,
+    intercept: f32,
+) -> f32 {
+    let ba_u16: u16 = if (bits_allocated == 16) { 16 } else { 8 }
+    decode_voxel_hu_masked(pixel_bytes, voxel_idx, bits_allocated, ba_u16, ba_u16 - 1, pixel_representation, slope, intercept)
+}
+
+// Pure-Blood IEEE-754 binary16 encoder (safe arithmetic, zero unsafe bitcasts).
+// Clamps finite HU values into [-65504.0, +65504.0] for WebGPU `r16float` textures.
+pub fn f32_to_f16_bits(val: f32) -> u16 {
+    if (val == 0.0) {
+        return 0
+    }
+    let sign_bit: u16 = if (val < 0.0) { 32768 } else { 0 }
+    let mag: f32 = if (val < 0.0) { -val } else { val }
+    if (mag >= 65504.0) {
+        return sign_bit | 31743 // 0x7BFF max finite half-float
+    }
+    if (mag < 0.00006103515625) {
+        // Subnormal/underflow to 0 for CT HU range
+        return sign_bit
+    }
+
+    // Find unbiased binary exponent exp in [-14..15] such that 1.0 <= m < 2.0
+    let exp: i32 = 0
+    let m: f32 = mag
+    while (m >= 2.0 && exp < 15) {
+        m = m * 0.5
+        exp += 1
+    }
+    while (m < 1.0 && exp > -14) {
+        m = m * 2.0
+        exp -= 1
+    }
+    let frac = ((m - 1.0) * 1024.0 + 0.5).to_u32()
+    let biased: i32 = exp + 15
+    if (frac >= 1024) {
+        let next_exp = biased + 1
+        if (next_exp >= 31) {
+            return sign_bit | 31743
+        }
+        return sign_bit | (next_exp.to_u16() << 10)
+    }
+    sign_bit | (biased.to_u16() << 10) | frac.to_u16()
+}
+
+// Pack 16-bit CT/MR/CR voxels (ANY BitsStored 1..=16, signed or unsigned) into
+// r8unorm using hoisted affine constants and branchless XOR+bias decode
+// (prevents LLVM SIMD128 loop unswitching).
+@overflow(wrap)
+priv fn pack_hu_to_r8unorm_16_fast(
+    pixel_bytes: [u8],
+    bits_stored: u16,
+    high_bit: u16,
+    signed_rep: bool,
+    slope: f32,
+    intercept: f32,
+    count: u64,
+    mut out_u8: [u8],
+) {
+    let scale: f32 = 255.0 / 4095.0
+    let a = slope * scale
+    let b = (intercept + 1024.0) * scale
+    let eff_bits: u32 = if (bits_stored > 0 && bits_stored <= 16) { bits_stored.to_u32() } else { 16 }
+    let shift_u32: u32 = if (high_bit.to_u32() + 1 >= eff_bits) { (high_bit.to_u32() + 1 - eff_bits) & 15 } else { 0 }
+    let mask_u32: u32 = if (eff_bits >= 16) { 65535 } else { (1 << eff_bits) - 1 }
+    let half_sign: u32 = 1 << (eff_bits - 1)
+    let sign_xor: u32 = if (signed_rep) { half_sign } else { 0 }
+    let bias_i32: i32 = if (signed_rep) { 0 - half_sign.to_i32() } else { 0 }
+
+    let i: u64 = 0
+    while (i < count) {
+        let off = i * 2
+        let word = pixel_bytes[off].to_u32() | (pixel_bytes[off + 1].to_u32() << 8)
+        let masked = (word >> shift_u32) & mask_u32
+        let raw = ((masked ^ sign_xor).to_i32() + bias_i32).to_f32()
+        let v = raw * a + b
+        out_u8[i] = if (v <= 0.0) {
+            0
+        } else if (v >= 255.0) {
+            255
+        } else {
+            (v + 0.5).to_u32().to_u8()
+        }
+        i += 1
+    }
+}
+
+@overflow(wrap)
+priv fn map_window_rgba_16_fast(
+    pixel_bytes: [u8],
+    bits_stored: u16,
+    high_bit: u16,
+    signed_rep: bool,
+    is_monochrome1: bool,
+    slope: f32,
+    intercept: f32,
+    window_center: f32,
+    ww_eff: f32,
+    count: u64,
+    mut out_rgba: [u8],
+) {
+    let inv_span = 255.0 / ww_eff
+    let wc_shift = window_center - 0.5
+    let a = slope * inv_span
+    let b = (intercept - wc_shift) * inv_span + 127.5
+    let eff_bits: u32 = if (bits_stored > 0 && bits_stored <= 16) { bits_stored.to_u32() } else { 16 }
+    let shift_u32: u32 = if (high_bit.to_u32() + 1 >= eff_bits) { (high_bit.to_u32() + 1 - eff_bits) & 15 } else { 0 }
+    let mask_u32: u32 = if (eff_bits >= 16) { 65535 } else { (1 << eff_bits) - 1 }
+    let half_sign: u32 = 1 << (eff_bits - 1)
+    let sign_xor: u32 = if (signed_rep) { half_sign } else { 0 }
+    let bias_i32: i32 = if (signed_rep) { 0 - half_sign.to_i32() } else { 0 }
+    let inv_xor: u8 = if (is_monochrome1) { 255 } else { 0 }
+
+    let i: u64 = 0
+    while (i < count) {
+        let off = i * 2
+        let word = pixel_bytes[off].to_u32() | (pixel_bytes[off + 1].to_u32() << 8)
+        let masked = (word >> shift_u32) & mask_u32
+        let raw = ((masked ^ sign_xor).to_i32() + bias_i32).to_f32()
+        let v = raw * a + b
+        let g0: u8 = if (v <= 0.0) {
+            0
+        } else if (v >= 255.0) {
+            255
+        } else {
+            (v + 0.5).to_u32().to_u8()
+        }
+        let g = g0 ^ inv_xor
+        let p = i * 4
+        out_rgba[p] = g
+        out_rgba[p + 1] = g
+        out_rgba[p + 2] = g
+        out_rgba[p + 3] = 255
+        i += 1
+    }
+}
+
+// Map 8-bit or 16-bit CT voxels to 8-bit grayscale RGBA ([g, g, g, 255]) with
+// optional BitsStored/HighBit masking and MONOCHROME1 polarity inversion.
+pub fn map_window_rgba_ex(
+    pixel_bytes: [u8],
+    bits_allocated: BitsAlloc,
+    bits_stored: u16,
+    high_bit: u16,
+    pixel_representation: u16,
+    is_monochrome1: bool,
+    slope: f32,
+    intercept: f32,
+    window_center: f32,
+    window_width: PosWindowWidth,
+    mut out_rgba: [u8],
+) -> u64 {
+    let bytes_per_px: u64 = if (bits_allocated == 16) { 2 } else { 1 }
+    let num_voxels = pixel_bytes.len() / bytes_per_px
+    let max_out_voxels = out_rgba.len() / 4
+    let count = if (num_voxels < max_out_voxels) { num_voxels } else { max_out_voxels }
+
+    let ww_eff = if (window_width > 1.0) { window_width - 1.0 } else { 1.0 }
+    if (bits_allocated == 16) {
+        map_window_rgba_16_fast(
+            pixel_bytes, bits_stored, high_bit, pixel_representation == 1, is_monochrome1,
+            slope, intercept, window_center, ww_eff, count, mut out_rgba,
+        )
+        return count
+    }
+    let wc_shift = window_center - 0.5
+    let low = wc_shift - ww_eff * 0.5
+    let high = wc_shift + ww_eff * 0.5
+    let inv_span = 255.0 / ww_eff
+
+    for i in 0..count {
+        let hu = decode_voxel_hu_masked(
+            pixel_bytes, i, bits_allocated, bits_stored, high_bit, pixel_representation, slope, intercept
+        )
+        let g0: u8 = if (hu <= low) {
+            0
+        } else if (hu > high) {
+            255
+        } else {
+            round_clamp_u8((hu - wc_shift) * inv_span + 127.5)
+        }
+        let g: u8 = if (is_monochrome1) { 255 - g0 } else { g0 }
+        let p = i * 4
+        out_rgba[p] = g
+        out_rgba[p + 1] = g
+        out_rgba[p + 2] = g
+        out_rgba[p + 3] = 255
+    }
+    count
+}
+
+// Map 8-bit or 16-bit CT voxels to 8-bit grayscale RGBA ([g, g, g, 255]) using the
+// DICOM PS3.3 linear Window Center / Window Width transfer formula.
+pub fn map_window_rgba(
+    pixel_bytes: [u8],
+    bits_allocated: BitsAlloc,
+    pixel_representation: u16,
+    slope: f32,
+    intercept: f32,
+    window_center: f32,
+    window_width: PosWindowWidth,
+    mut out_rgba: [u8],
+) -> u64 {
+    let ba_u16: u16 = if (bits_allocated == 16) { 16 } else { 8 }
+    map_window_rgba_ex(
+        pixel_bytes, bits_allocated, ba_u16, ba_u16 - 1, pixel_representation,
+        false, slope, intercept, window_center, window_width, mut out_rgba,
+    )
+}
+
+// Pack full 12-bit CT Hounsfield Unit range [-1024, +3071] -> [0..255] u8
+// for WebGPU 3D `r8unorm` volume texture upload (GPUQueue.writeTexture).
+pub fn pack_hu_to_r8unorm(
+    pixel_bytes: [u8],
+    bits_allocated: BitsAlloc,
+    pixel_representation: u16,
+    slope: f32,
+    intercept: f32,
+    mut out_u8: [u8],
+) -> u64 {
+    let ba_u16: u16 = if (bits_allocated == 16) { 16 } else { 8 }
+    pack_hu_to_r8unorm_ex(
+        pixel_bytes, bits_allocated, ba_u16, ba_u16 - 1, pixel_representation, slope, intercept, mut out_u8
+    )
+}
+
+pub fn pack_hu_to_r8unorm_ex(
+    pixel_bytes: [u8],
+    bits_allocated: BitsAlloc,
+    bits_stored: u16,
+    high_bit: u16,
+    pixel_representation: u16,
+    slope: f32,
+    intercept: f32,
+    mut out_u8: [u8],
+) -> u64 {
+    let bytes_per_px: u64 = if (bits_allocated == 16) { 2 } else { 1 }
+    let num_voxels = pixel_bytes.len() / bytes_per_px
+    let count = if (num_voxels < out_u8.len()) { num_voxels } else { out_u8.len() }
+    if (bits_allocated == 16) {
+        pack_hu_to_r8unorm_16_fast(
+            pixel_bytes, bits_stored, high_bit, pixel_representation == 1, slope, intercept, count, mut out_u8,
+        )
+        return count
+    }
+    let scale: f32 = 255.0 / 4095.0
+
+    for i in 0..count {
+        let hu = decode_voxel_hu_masked(
+            pixel_bytes, i, bits_allocated, bits_stored, high_bit, pixel_representation, slope, intercept
+        )
+        out_u8[i] = round_clamp_u8((hu + 1024.0) * scale)
+    }
+    count
+}
+
+// Pack full-precision CT Hounsfield Units directly into little-endian IEEE-754
+// binary16 (`r16float`, 2 bytes/voxel) for banding-free WebGPU 3D raymarching.
+pub fn pack_hu_to_f16(
+    pixel_bytes: [u8],
+    bits_allocated: BitsAlloc,
+    bits_stored: u16,
+    high_bit: u16,
+    pixel_representation: u16,
+    slope: f32,
+    intercept: f32,
+    mut out_f16_bytes: [u8],
+) -> u64 {
+    let bytes_per_px: u64 = if (bits_allocated == 16) { 2 } else { 1 }
+    let num_voxels = pixel_bytes.len() / bytes_per_px
+    let max_out = out_f16_bytes.len() / 2
+    let count = if (num_voxels < max_out) { num_voxels } else { max_out }
+
+    for i in 0..count {
+        let hu = decode_voxel_hu_masked(
+            pixel_bytes, i, bits_allocated, bits_stored, high_bit, pixel_representation, slope, intercept
+        )
+        let bits = f32_to_f16_bits(hu)
+        let off = i * 2
+        out_f16_bytes[off] = (bits & 255).to_u8()
+        out_f16_bytes[off + 1] = ((bits >> 8) & 255).to_u8()
+    }
+    count
+}
+
+// ----------------------------------------------------------------------------
+// WebAssembly ABI Exports (`blood build --target wasm32-unknown-unknown --emit cdylib`)
+// ----------------------------------------------------------------------------
+// Slices `[u8]` / `mut [u8]` pass as `(ptr: u32, len: u32)` pairs on wasm32.
+
+priv fn frame_bytes_per_slice(meta: DicomSliceMeta) -> u64 {
+    let bytes_per_px: u64 = if (meta.bits_allocated == 16) { 2 } else { 1 }
+    meta.rows.to_u64() * meta.cols.to_u64() * bytes_per_px
+}
+
+@export("wasm_parse_slice_dims")
+pub fn wasm_parse_slice_dims(dicom: [u8], mut out_meta: [i32]) -> i32 {
+    if (out_meta.len() < 8) {
+        return -9
+    }
+    let meta = parse_dicom_bytes(dicom) catch { err => return dicom_error_code(err) }
+    out_meta[0] = meta.rows.to_i32()
+    out_meta[1] = meta.cols.to_i32()
+    out_meta[2] = meta.bits_allocated.to_i32()
+    out_meta[3] = meta.pixel_representation.to_i32()
+    out_meta[4] = (meta.window_center * 10.0).to_i32()
+    out_meta[5] = (meta.window_width * 10.0).to_i32()
+    out_meta[6] = (meta.rescale_intercept * 10.0).to_i32()
+    out_meta[7] = (meta.rescale_slope * 1000.0).to_i32()
+    if (out_meta.len() >= 9) {
+        out_meta[8] = meta.num_frames.to_i32()
+    }
+    if (out_meta.len() >= 10) {
+        out_meta[9] = if (meta.is_monochrome1) { 1 } else { 0 }
+    }
+    0
+}
+
+// mode: 0 = r8unorm u8, 1 = r16float binary16 bytes
+@export("wasm_parse_frame_pack")
+pub fn wasm_parse_frame_pack(dicom: [u8], frame_idx: u32, mode: u32, mut out: [u8]) -> i32 {
+    if (mode > 1) {
+        return -6
+    }
+    let meta = parse_dicom_bytes(dicom) catch { err => return dicom_error_code(err) }
+    if (frame_idx >= meta.num_frames) {
+        return -6
+    }
+    let fbytes = frame_bytes_per_slice(meta)
+    let start = meta.pixel_offset + frame_idx.to_u64() * fbytes
+    let end = start + fbytes
+    if (end > meta.pixel_offset + meta.pixel_bytes || end > dicom.len()) {
+        return -5
+    }
+    let count = if (mode == 0) {
+        pack_hu_to_r8unorm_ex(
+            dicom[start..end],
+            meta.bits_allocated,
+            meta.bits_stored,
+            meta.high_bit,
+            meta.pixel_representation,
+            meta.rescale_slope,
+            meta.rescale_intercept,
+            mut out,
+        )
+    } else {
+        pack_hu_to_f16(
+            dicom[start..end],
+            meta.bits_allocated,
+            meta.bits_stored,
+            meta.high_bit,
+            meta.pixel_representation,
+            meta.rescale_slope,
+            meta.rescale_intercept,
+            mut out,
+        )
+    }
+    count.to_i32()
+}
+
+@export("wasm_parse_and_pack_u8")
+pub fn wasm_parse_and_pack_u8(dicom: [u8], mut out_u8: [u8]) -> i32 {
+    wasm_parse_frame_pack(dicom, 0, 0, mut out_u8)
+}
+
+@export("wasm_parse_and_pack_f16")
+pub fn wasm_parse_and_pack_f16(dicom: [u8], mut out_f16_bytes: [u8]) -> i32 {
+    wasm_parse_frame_pack(dicom, 0, 1, mut out_f16_bytes)
+}
+
+@export("wasm_parse_and_window_rgba")
+pub fn wasm_parse_and_window_rgba(dicom: [u8], wc: f32, ww: f32, mut out_rgba: [u8]) -> i32 {
+    let meta = parse_dicom_bytes(dicom) catch { err => return dicom_error_code(err) }
+    let fbytes = frame_bytes_per_slice(meta)
+    let start = meta.pixel_offset
+    let end = start + fbytes
+    if (end > meta.pixel_offset + meta.pixel_bytes || end > dicom.len()) {
+        return -5
+    }
+    let safe_ww = PosWindowWidth(if (ww >= 1.0) { ww } else { 1.0 })
+    let count = map_window_rgba_ex(
+        dicom[start..end],
+        meta.bits_allocated,
+        meta.bits_stored,
+        meta.high_bit,
+        meta.pixel_representation,
+        meta.is_monochrome1,
+        meta.rescale_slope,
+        meta.rescale_intercept,
+        wc,
+        safe_ww,
+        mut out_rgba,
+    )
+    count.to_i32()
+}
+
+@export("wasm_map_window_rgba")
+pub fn wasm_map_window_rgba(
+    pixel_bytes: [u8],
+    pixel_rep: u32,
+    slope: f32,
+    intercept: f32,
+    wc: f32,
+    ww: f32,
+    mut out_rgba: [u8],
+) -> i32 {
+    wasm_map_window_rgba_bits(pixel_bytes, 16, pixel_rep, slope, intercept, wc, ww, mut out_rgba)
+}
+
+// Backward-compatible `pixel_rep` bitfield:
+// bit 0 = signed PixelRepresentation, bit 1 = MONOCHROME1 invert,
+// bits 8..12 = BitsStored (0 means BitsAllocated), bits 16..20 = HighBit.
+@export("wasm_map_window_rgba_bits")
+pub fn wasm_map_window_rgba_bits(
+    pixel_bytes: [u8],
+    bits_allocated: u32,
+    pixel_rep: u32,
+    slope: f32,
+    intercept: f32,
+    wc: f32,
+    ww: f32,
+    mut out_rgba: [u8],
+) -> i32 {
+    if (bits_allocated != 8 && bits_allocated != 16) {
+        return -6
+    }
+    let ba_u16: u16 = bits_allocated.to_u16()
+    let bits = BitsAlloc(ba_u16)
+    let rep_u16: u16 = if ((pixel_rep & 1) == 1) { 1 } else { 0 }
+    let is_mono1: bool = (pixel_rep & 2) != 0
+    let bs_raw: u16 = ((pixel_rep >> 8) & 31).to_u16()
+    let hb_raw: u16 = ((pixel_rep >> 16) & 31).to_u16()
+    let eff_stored: u16 = if (bs_raw > 0 && bs_raw <= ba_u16) { bs_raw } else { ba_u16 }
+    let eff_high: u16 = if (bs_raw > 0 && hb_raw < ba_u16) { hb_raw } else { eff_stored - 1 }
+    let safe_ww = PosWindowWidth(if (ww >= 1.0) { ww } else { 1.0 })
+    let count = map_window_rgba_ex(
+        pixel_bytes, bits, eff_stored, eff_high, rep_u16, is_mono1, slope, intercept, wc, safe_ww, mut out_rgba
+    )
+    count.to_i32()
+}
+
+// ----------------------------------------------------------------------------
+// Unit & Property-Based Tests
+// ----------------------------------------------------------------------------
+test "map_window_rgba clamps boundaries and preserves opaque alpha" {
+    let px = std.bytes.Bytes.new()
+    px.push_u16_le(0)     // -1024 HU -> 0
+    px.push_u16_le(1424)  //   400 HU -> ~128
+    px.push_u16_le(2524)  //  1500 HU -> 255
+
+    let zero_u8: u8 = 0
+    let rgba: Vec<u8> = Vec.filled(12, zero_u8)
+    let n = map_window_rgba(px.view_of(), BitsAlloc(16), 0, 1.0, -1024.0, 400.0, PosWindowWidth(1800.0), mut rgba)
+    assert n == 3
+    assert rgba[0] == 0 && rgba[3] == 255
+    assert rgba[4] >= 127 && rgba[4] <= 128 && rgba[7] == 255
+    assert rgba[8] == 255 && rgba[11] == 255
+}
+
+test "pack_hu_to_r8unorm maps -1024..3071 HU to 0..255" {
+    let px = std.bytes.Bytes.new()
+    px.push_u16_le(0)     // -1024 HU -> 0
+    px.push_u16_le(4095)  //  3071 HU -> 255
+    px.push_u16_le(6000)  //  4976 HU -> clamped 255
+
+    let zero_u8: u8 = 0
+    let out: Vec<u8> = Vec.filled(3, zero_u8)
+    let n = pack_hu_to_r8unorm(px.view_of(), BitsAlloc(16), 0, 1.0, -1024.0, mut out)
+    assert n == 3
+    assert out[0] == 0
+    assert out[1] == 255
+    assert out[2] == 255
+}
+
+test "8-bit unsigned and signed voxel decode for BitsAllocated=8" {
+    let px = std.bytes.Bytes.new()
+    px.push_byte(0)
+    px.push_byte(128)
+    px.push_byte(255)
+
+    let zero_u8: u8 = 0
+    let out_u: Vec<u8> = Vec.filled(3, zero_u8)
+    let nu = pack_hu_to_r8unorm(px.view_of(), BitsAlloc(8), 0, 1.0, -1024.0, mut out_u)
+    assert nu == 3
+    assert out_u[0] == 0
+    assert out_u[1] == 8
+    assert out_u[2] == 16
+
+    let rgba_s: Vec<u8> = Vec.filled(12, zero_u8)
+    let ns = map_window_rgba(px.view_of(), BitsAlloc(8), 1, 1.0, 0.0, 0.0, PosWindowWidth(256.0), mut rgba_s)
+    assert ns == 3
+    assert rgba_s[0] == 128 && rgba_s[3] == 255
+    assert rgba_s[4] == 0 && rgba_s[7] == 255
+    assert rgba_s[8] == 127 && rgba_s[11] == 255
+}
+
+test "property: linear windowing is monotonic in HU" (seed: u64, mut random: std.Tape) {
+    let a = random.pick(4096).to_u16()
+    let b = random.pick(4096).to_u16()
+    let lo_raw = if (a <= b) { a } else { b }
+    let hi_raw = if (a <= b) { b } else { a }
+
+    let px = std.bytes.Bytes.new()
+    px.push_u16_le(lo_raw)
+    px.push_u16_le(hi_raw)
+
+    let zero_u8: u8 = 0
+    let rgba: Vec<u8> = Vec.filled(8, zero_u8)
+    let _ = map_window_rgba(px.view_of(), BitsAlloc(16), 0, 1.0, -1024.0, 400.0, PosWindowWidth(1800.0), mut rgba)
+    assert rgba[0] <= rgba[4]
+    assert rgba[3] == 255 && rgba[7] == 255
+}
+
+test "f32_to_f16_bits matches IEEE-754 binary16 constants" {
+    assert f32_to_f16_bits(0.0) == 0
+    assert f32_to_f16_bits(1.0) == 15360       // 0x3C00
+    assert f32_to_f16_bits(-1024.0) == 58368   // 0xE400
+    assert f32_to_f16_bits(400.0) == 24128     // 0x5E40 (400 = 1.5625 * 2^8 -> exp=23, frac=576)
+    assert f32_to_f16_bits(3071.0) == 27136    // 0x6A00 (3071 = 1.4995117 * 2^11, half-ULP rounds to 3072.0 in f16)
+}
+
+test "MONOCHROME1 inversion and BitsStored=12 overlay bit masking" {
+    // Unsigned 12-bit voxel 0 with high overlay bit 0x8000 set -> masked value must be 0
+    let px = std.bytes.Bytes.new()
+    px.push_u16_le(32768)  // 0x8000 -> masked 0 -> -1024 HU
+    px.push_u16_le(35292)  // 0x8000 | 2524 -> masked 2524 -> 1500 HU
+
+    let zero_u8: u8 = 0
+    let rgba: Vec<u8> = Vec.filled(8, zero_u8)
+    let n = map_window_rgba_ex(
+        px.view_of(), BitsAlloc(16), 12, 11, 0, true, 1.0, -1024.0, 400.0, PosWindowWidth(1800.0), mut rgba
+    )
+    assert n == 2
+    // MONOCHROME1 flips 0 -> 255 and 255 -> 0
+    assert rgba[0] == 255 && rgba[3] == 255
+    assert rgba[4] == 0 && rgba[7] == 255
+}
+
+test "SIMD128 4-wide fast path matches scalar on 7-voxel unsigned and signed tail" {
+    let vals: [u16; 7] = [0, 300, 1024, 1424, 2000, 2524, 4095]
+    let px = std.bytes.Bytes.new()
+    for i in 0..7 {
+        px.push_u16_le(vals[i])
+    }
+    let zero_u8: u8 = 0
+    let rgba_simd: Vec<u8> = Vec.filled(28, zero_u8)
+    let r8_simd: Vec<u8> = Vec.filled(7, zero_u8)
+    let _ = map_window_rgba_ex(
+        px.view_of(), BitsAlloc(16), 16, 15, 0, false, 1.0, -1024.0, 400.0, PosWindowWidth(1800.0), mut rgba_simd
+    )
+    let _ = pack_hu_to_r8unorm_ex(
+        px.view_of(), BitsAlloc(16), 16, 15, 0, 1.0, -1024.0, mut r8_simd
+    )
+    for i in 0..7 {
+        let hu = vals[i].to_f32() - 1024.0
+        let exp_r8 = round_clamp_u8((hu + 1024.0) * (255.0 / 4095.0))
+        let exp_g = round_clamp_u8((hu - 399.5) * (255.0 / 1799.0) + 127.5)
+        let dr = if (r8_simd[i] >= exp_r8) { r8_simd[i] - exp_r8 } else { exp_r8 - r8_simd[i] }
+        let dg = if (rgba_simd[i * 4] >= exp_g) { rgba_simd[i * 4] - exp_g } else { exp_g - rgba_simd[i * 4] }
+        assert dr <= 1
+        assert dg <= 1
+        assert rgba_simd[i * 4 + 3] == 255
+    }
+}
+
+test "multi-frame pack decodes frame 0 and frame 1 and rejects frame 2" {
+    let dcm = std.bytes.Bytes.new()
+    for _ in 0..128 {
+        dcm.push_byte(0)
+    }
+    dcm.push_str("DICM")
+    let ts = std.bytes.of_str("1.2.840.10008.1.2.1\x00")
+    push_elem_short(mut dcm, 2, 16, 85, 73, ts.view_of())
+    let nf = std.bytes.of_str("2 ")
+    push_elem_short(mut dcm, 40, 8, 73, 83, nf.view_of())
+    let dim16 = make_u16_pair(16)
+    push_elem_short(mut dcm, 40, 16, 85, 83, dim16.view_of())
+    push_elem_short(mut dcm, 40, 17, 85, 83, dim16.view_of())
+    push_elem_short(mut dcm, 40, 256, 85, 83, dim16.view_of())
+    let ri = std.bytes.of_str("-1024 ")
+    push_elem_short(mut dcm, 40, 4178, 68, 83, ri.view_of())
+
+    let pixels = std.bytes.Bytes.new()
+    for _ in 0..256 {
+        pixels.push_u16_le(0)     // Frame 0: -1024 HU -> 0
+    }
+    for _ in 0..256 {
+        pixels.push_u16_le(4095)  // Frame 1: +3071 HU -> 255
+    }
+    push_elem_long(mut dcm, 32736, 16, 79, 87, pixels.view_of())
+
+    let zero_u8: u8 = 0
+    let out: Vec<u8> = Vec.filled(256, zero_u8)
+    let r0 = wasm_parse_frame_pack(dcm.view_of(), 0, 0, mut out)
+    assert r0 == 256 && out[0] == 0 && out[255] == 0
+    let r1 = wasm_parse_frame_pack(dcm.view_of(), 1, 0, mut out)
+    assert r1 == 256 && out[0] == 255 && out[255] == 255
+    let r2 = wasm_parse_frame_pack(dcm.view_of(), 2, 0, mut out)
+    assert r2 == -6
+}
+
+test "branchless 12-bit unsigned and signed pack_hu_to_r8unorm_ex" {
+    // Unsigned 12-bit with 0xF000 high overlay bits set
+    let px_u = std.bytes.Bytes.new()
+    px_u.push_u16_le(61440)         // 0xF000 | 0 -> masked 0 -> -1024 HU -> 0
+    px_u.push_u16_le(65535)         // 0xF000 | 4095 -> masked 4095 -> 3071 HU -> 255
+    let zero_u8: u8 = 0
+    let out_u: Vec<u8> = Vec.filled(2, zero_u8)
+    let nu = pack_hu_to_r8unorm_ex(px_u.view_of(), BitsAlloc(16), 12, 11, 0, 1.0, -1024.0, mut out_u)
+    assert nu == 2 && out_u[0] == 0 && out_u[1] == 255
+
+    // Signed 12-bit (2048 -> -2048, 4095 -> -1) with intercept=1024
+    let px_s = std.bytes.Bytes.new()
+    px_s.push_u16_le(2048)          // -2048 + 1024 = -1024 HU -> 0
+    px_s.push_u16_le(4095)          // -1 + 1024 = +1023 HU -> ~127
+    let out_s: Vec<u8> = Vec.filled(2, zero_u8)
+    let ns = pack_hu_to_r8unorm_ex(px_s.view_of(), BitsAlloc(16), 12, 11, 1, 1.0, 1024.0, mut out_s)
+    assert ns == 2 && out_s[0] == 0 && out_s[1] >= 126 && out_s[1] <= 129
+}
+
+test "wasm_map_window_rgba_bits decodes packed MONOCHROME1 and BitsStored=10 flags" {
+    let px = std.bytes.Bytes.new()
+    px.push_u16_le(64512)           // 0xFC00 | 0 -> masked 0
+    px.push_u16_le(65535)           // 0xFC00 | 1023 -> masked 1023
+    let zero_u8: u8 = 0
+    let rgba: Vec<u8> = Vec.filled(8, zero_u8)
+    // flags: rep=0 | mono1=2 | (bitsStored=10 << 8) | (highBit=9 << 16) = 592386
+    let flags: u32 = 2 | (10 << 8) | (9 << 16)
+    let n = wasm_map_window_rgba_bits(px.view_of(), 16, flags, 1.0, 0.0, 512.0, 1024.0, mut rgba)
+    assert n == 2
+    assert rgba[0] == 255 && rgba[3] == 255
+    assert rgba[4] == 0 && rgba[7] == 255
+}

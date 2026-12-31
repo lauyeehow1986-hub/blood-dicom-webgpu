@@ -1,0 +1,12 @@
+{
+  "active_loop": true,
+  "continuations": 0,
+  "max_continuations": 5,
+  "target_budgets": {
+    "wasm_gzip_kb_max": 64.0,
+    "slice_parse_ms_max": 25.0,
+    "rgba_map_us_max": 1000.0,
+    "target_fps_min": 60.0
+  },
+  "gates": {}
+}

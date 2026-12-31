@@ -1,0 +1,105 @@
+{
+  "timestamp_utc": "2026-12-31T06:17:09.160Z",
+  "chrome_total_ws_mb": 969.12,
+  "steps": [
+    {
+      "step": "1_synthetic_thorax_ct",
+      "hud": {
+        "fps": "--",
+        "parse": "96.0 ms",
+        "rgba": "3300 µs (Wasm)",
+        "wasm": "6.50 KB gzip (live)",
+        "dims": "64×64×48",
+        "mode": "r16f+ESS+2D",
+        "source": "48 Part 10 .dcm slices · Worker+Blood Wasm",
+        "wc": "400",
+        "ww": "1800",
+        "gpuNoticeVisible": false
+      },
+      "screenshot": "video/linkedin-demo/assets/blood_synthetic_thorax.png"
+    },
+    {
+      "step": "2_philips_s2020_31_slices",
+      "file_count": 32,
+      "wall_ms": 4412,
+      "hud": {
+        "fps": "3",
+        "parse": "96.0 ms",
+        "rgba": "3300 µs (Wasm)",
+        "wasm": "6.50 KB gzip (live)",
+        "dims": "64×64×48",
+        "mode": "r16f+ESS+2D",
+        "source": "48 Part 10 .dcm slices · Worker+Blood Wasm",
+        "wc": "400",
+        "ww": "1800",
+        "gpuNoticeVisible": false
+      },
+      "screenshot": "video/linkedin-demo/assets/blood_philips_s2020.png"
+    },
+    {
+      "step": "3_philips_s3010_tilted",
+      "file_count": 32,
+      "wall_ms": 4412,
+      "hud": {
+        "fps": "5",
+        "parse": "1310.5 ms",
+        "rgba": "19500 µs",
+        "wasm": "6.50 KB gzip (live)",
+        "dims": "512×512×31",
+        "mode": "r16f+ESS+2D",
+        "source": "32 local .dcm file(s) · Worker+Blood Wasm · 16.5° tilt · non-uniform Z · 1 skipped",
+        "wc": "40",
+        "ww": "80",
+        "gpuNoticeVisible": false
+      },
+      "screenshot": "video/linkedin-demo/assets/blood_philips_s3010_tilt.png"
+    },
+    {
+      "step": "4_multiframe_mr_16f",
+      "hud": {
+        "fps": "4",
+        "parse": "159.9 ms",
+        "rgba": "6800 µs (Wasm)",
+        "wasm": "6.50 KB gzip (live)",
+        "dims": "256×256×16",
+        "mode": "r16f+ESS+2D",
+        "source": "1 local .dcm file(s) · Worker+Blood Wasm",
+        "wc": "86",
+        "ww": "172",
+        "gpuNoticeVisible": false
+      },
+      "screenshot": "video/linkedin-demo/assets/blood_multiframe_mr.png"
+    },
+    {
+      "step": "5_cr_monochrome1",
+      "hud": {
+        "fps": "1",
+        "parse": "26.0 ms",
+        "rgba": "32600 µs",
+        "wasm": "6.50 KB gzip (live)",
+        "dims": "440×440×1",
+        "mode": "r16f+ESS+2D",
+        "source": "1 local .dcm file(s) · Worker+Blood Wasm",
+        "wc": "550",
+        "ww": "1024",
+        "gpuNoticeVisible": false
+      },
+      "screenshot": "video/linkedin-demo/assets/blood_cr_mono1.png"
+    },
+    {
+      "step": "6_rgb_clean_reject",
+      "hud": {
+        "fps": "4",
+        "parse": "26.0 ms",
+        "rgba": "32600 µs",
+        "wasm": "6.50 KB gzip (live)",
+        "dims": "440×440×1",
+        "mode": "r16f+ESS+2D",
+        "source": "Load error: Unsupported photometric / SamplesPerPixel: 3",
+        "wc": "550",
+        "ww": "1024",
+        "gpuNoticeVisible": false
+      }
+    }
+  ]
+}

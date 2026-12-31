@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Blood-Wasm + WebGPU 3D &amp; 2D Axial CT DICOM Prototype (v2)</title>
+  <style>
+    :root {
+      --bg: #070b13;
+      --panel: rgba(13, 21, 36, 0.86);
+      --border: rgba(120, 165, 255, 0.24);
+      --accent: #38bdf8;
+      --text: #eef4ff;
+      --muted: #93a7c8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      overflow: hidden;
+    }
+    #gpu-canvas { display: block; width: 100vw; height: 100vh; cursor: grab; }
+    #gpu-canvas:active { cursor: grabbing; }
+    .hud {
+      position: fixed; top: 16px; left: 16px; z-index: 10;
+      background: var(--panel); border: 1px solid var(--border);
+      backdrop-filter: blur(10px); border-radius: 12px;
+      padding: 14px 16px; width: 350px;
+    }
+    .title { font-size: 15px; font-weight: 700; margin: 0 0 8px; }
+    .metrics {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px 12px; font-size: 12px; color: var(--muted); margin-bottom: 10px;
+    }
+    .metrics b { color: var(--text); font-variant-numeric: tabular-nums; }
+    .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    button {
+      background: rgba(56, 189, 248, 0.14); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    button.active { background: var(--accent); color: #04101f; border-color: var(--accent); }
+    .drawer {
+      position: fixed; bottom: 16px; right: 16px; z-index: 10;
+      background: var(--panel); border: 1px solid var(--border);
+      backdrop-filter: blur(10px); border-radius: 12px;
+      padding: 12px; width: 256px;
+    }
+    .drawer-head {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; font-weight: 700; margin-bottom: 8px;
+    }
+    #slice-canvas {
+      width: 230px; height: 230px; image-rendering: pixelated;
+      border-radius: 8px; border: 1px solid var(--border); background: #000;
+      display: block; margin-bottom: 8px;
+    }
+    .slider-row { font-size: 11px; color: var(--muted); margin-bottom: 6px; }
+    .slider-row label { display: flex; justify-content: space-between; margin-bottom: 2px; }
+    .slider-row input { width: 100%; accent-color: var(--accent); }
+    .disclaimer {
+      font-size: 11px; line-height: 1.35; color: #fbbf24;
+      border-top: 1px solid var(--border); padding-top: 8px; margin-top: 6px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gpu-canvas"></canvas>
+
+  <div class="hud">
+    <div class="title">Blood-Wasm + WebGPU 3D &amp; 2D CT</div>
+    <div class="metrics">
+      <div>3D FPS: <b id="m-fps">--</b></div>
+      <div>Parse: <b id="m-parse">-- ms</b></div>
+      <div>2D WL/WW: <b id="m-rgba">-- µs</b></div>
+      <div>Wasm (gzip): <b id="m-wasm">fallback</b></div>
+      <div>Volume: <b id="m-dims">64×64×48</b></div>
+      <div>Mode: <b id="m-mode">3D + 2D</b></div>
+    </div>
+    <div class="presets" id="preset-bar">
+      <button data-preset="0" data-wc="400" data-ww="1800" class="active">Bone</button>
+      <button data-preset="1" data-wc="50" data-ww="350">Soft Tissue</button>
+      <button data-preset="2" data-wc="-600" data-ww="1500">Lung</button>
+      <button data-preset="3" data-wc="300" data-ww="600">Angio</button>
+    </div>
+    <div class="disclaimer">
+      Non-Diagnostic R&amp;D Prototype only (Explicit VR Little Endian DICOM, synthetic/public CC-BY data; anomalyco/blood is pre-alpha — not for clinical use).
+    </div>
+  </div>
+
+  <div class="drawer">
+    <div class="drawer-head">
+      <span>2D Axial Slice (RGBA)</span>
+      <span id="slice-label">Z: 24/47</span>
+    </div>
+    <canvas id="slice-canvas" width="64" height="64"></canvas>
+    <div class="slider-row">
+      <label><span>Slice Z</span><b id="v-z">24</b></label>
+      <input id="sl-z" type="range" min="0" max="47" value="24" />
+    </div>
+    <div class="slider-row">
+      <label><span>Window Center (HU)</span><b id="v-wc">400</b></label>
+      <input id="sl-wc" type="range" min="-900" max="900" value="400" />
+    </div>
+    <div class="slider-row">
+      <label><span>Window Width (HU)</span><b id="v-ww">1800</b></label>
+      <input id="sl-ww" type="range" min="50" max="3000" value="1800" />
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

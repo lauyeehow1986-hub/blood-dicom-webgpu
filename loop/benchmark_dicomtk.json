@@ -1,0 +1,126 @@
+{
+  "timestamp_utc": "2026-12-31T05:20:50Z",
+  "r_version": "R version 4.5.2 (2025-10-31 ucrt)",
+  "dicomtk_version": "0.6.0",
+  "dicomtk_exports_count": 149,
+  "dicomtk_disk_mb": 25.36,
+  "have_dcmtk": true,
+  "r_process_ws_mb": 238.55,
+  "synthetic_48x64x64_volume": {
+    "label": "synthetic_48x64x64_volume",
+    "ok": true,
+    "error": {},
+    "dims": null,
+    "median_ms": 220,
+    "min_ms": 220,
+    "max_ms": 230,
+    "n_files": 48,
+    "pixel_mb": 0.375
+  },
+  "synthetic_48x64x64_series": {
+    "label": "synthetic_48x64x64_series",
+    "ok": true,
+    "error": {},
+    "median_ms": 230,
+    "min_ms": 220
+  },
+  "philips_s2020": {
+    "label": "In_Philips_S21570_S2020",
+    "ok": true,
+    "error": {},
+    "dims": {},
+    "cold_ms": 720,
+    "warm_ms": 560,
+    "pixel_mb": "NA",
+    "throughput_mb_s": "NA",
+    "warnings": "Irregular inter-slice spacing detected (max deviation 87 mm from median slice\nstep)."
+  },
+  "philips_s3010_tilt": {
+    "label": "In_Philips_S21610_S3010",
+    "ok": true,
+    "error": {},
+    "dims": {},
+    "cold_ms": 500,
+    "warm_ms": 500,
+    "pixel_mb": "NA",
+    "throughput_mb_s": "NA",
+    "warnings": ["Gantry/detector tilt detected (16.5 deg): slice step vector is sheared relative\nto slice normal.", "Irregular inter-slice spacing detected (max deviation 15 mm from median slice\nstep)."]
+  },
+  "single_and_multiframe": [
+    {
+      "label": "dicomParser_CT1_UNC.explicit_little_endian.dcm",
+      "ok": true,
+      "error": {},
+      "method": "pixels",
+      "ms": 20,
+      "dims": [512, 512],
+      "class": "dicom_pixels,matrix,array",
+      "fields": {}
+    },
+    {
+      "label": "dwv_unseen_gdcm-CR-MONO1-10-chest.dcm",
+      "ok": true,
+      "error": {},
+      "method": "pixels",
+      "ms": 0,
+      "dims": [440, 440],
+      "class": "dicom_pixels,matrix,array",
+      "fields": {}
+    },
+    {
+      "label": "pydicom_unseen_eCT_Supplemental.dcm",
+      "ok": true,
+      "error": {},
+      "method": "ect",
+      "ms": 0,
+      "dims": {},
+      "class": "dicom_tbl,tbl_df,tbl,data.frame",
+      "fields": ["file", "tag", "group", "element", "vr", "length", "vm", "keyword", "name", "value", "depth", "sequence_path"]
+    },
+    {
+      "label": "pydicom_unseen_emri_small.dcm",
+      "ok": true,
+      "error": {},
+      "method": "pixels",
+      "ms": 0,
+      "dims": [64, 64, 10],
+      "class": "dicom_pixels,array",
+      "fields": {}
+    },
+    {
+      "label": "dwv_unseen_multiframe-test1.dcm",
+      "ok": true,
+      "error": {},
+      "method": "pixels",
+      "ms": 10,
+      "dims": [256, 256, 16],
+      "class": "dicom_pixels,array",
+      "fields": {}
+    },
+    {
+      "label": "pydicom_unseen_693_J2KR.dcm",
+      "ok": false,
+      "error": "Encapsulated transfer syntax (1.2.840.10008.1.2.4.90) requires decompressing first with dicom_decompress()."
+    },
+    {
+      "label": "pydicom_unseen_SC_rgb.dcm",
+      "ok": true,
+      "error": {},
+      "method": "pixels",
+      "ms": 0,
+      "dims": [100, 100, 3],
+      "class": "dicom_pixels,array",
+      "fields": {}
+    }
+  ],
+  "window_512x512": {
+    "label": "dicom_window_512x512",
+    "ok": true,
+    "error": {},
+    "iterations": 50,
+    "min_us": 0,
+    "p50_us": 0,
+    "p95_us": 20000,
+    "median_ms": 0
+  }
+}
